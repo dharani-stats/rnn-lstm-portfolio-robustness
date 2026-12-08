@@ -1,0 +1,7 @@
+.ipynb_checkpoints/
+__pycache__/
+notebooks/outputs/
+*.keras
+*.npy
+.DS_Store
+Thumbs.db
