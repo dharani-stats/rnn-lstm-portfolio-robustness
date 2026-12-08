@@ -1,12 +1,16 @@
 """Data loading, feature construction, chronological splitting and sequences.
 
-Leakage controls (tested in tests/test_data.py):
+Leakage controls (tested in tests/test_portfolio.py):
 * Features at day t use returns up to and including day t only.
 * The target at day t is the log return of day t+1.
-* Splits are chronological. The last training (and validation) sample is dropped
-  ("embargo"), so that no training target falls inside the next period.
+* Samples are assigned to splits by feature date, chronologically. The last training
+  (and validation) sample is dropped ("embargo"), so that no target is earned in the next period.
 * Feature standardisation uses training-period means and standard deviations only.
-* Sequences are built inside each split, so no lookback window crosses a boundary.
+* A lookback window MAY reach back into the previous split: those inputs were already
+  observed when the forecast is made, so this is not leakage. Only targets are confined.
+
+Calendar handling: closes are aligned on the union of trading days and any day on which
+an asset has no close is dropped, so a return can span a market holiday of one asset.
 """
 from __future__ import annotations
 
@@ -27,13 +31,23 @@ def download_log_returns(path: Path, start: str = "2005-01-01", end: str = "2026
     import yfinance as yf  # imported here so that the tests do not need it
 
     close = yf.download(ASSETS, start=start, end=end, progress=False, auto_adjust=True)["Close"]
-    close = close.dropna(axis=1, thresh=int(0.95 * len(close))).dropna()
+    missing = [a for a in ASSETS if a not in close.columns or close[a].notna().sum() == 0]
+    if missing:
+        raise RuntimeError(f"Download incomplete; no data for: {missing}")
+    n_days = len(close)
+    close = close[ASSETS].dropna()          # keep only days on which every asset has a close
+    # A non-positive price (WTI crude futures closed at -$37.63 on 20 April 2020) makes the
+    # log return undefined. Such days are removed and reported, not filled; the next return is
+    # then computed across the gap from the surrounding positive closes.
+    nonpos = (close <= 0).any(axis=1)
+    close = close[~nonpos]
     with np.errstate(invalid="ignore", divide="ignore"):
-        ret = np.log(close / close.shift(1))
-    # A non-positive price (WTI futures on 20 April 2020) gives an undefined log return;
-    # such days are dropped and reported rather than silently filled.
-    bad = ~np.isfinite(ret).all(axis=1)
-    ret = ret[~bad].iloc[1:]
+        ret = np.log(close / close.shift(1)).iloc[1:]
+    if not np.isfinite(ret.values).all():
+        raise RuntimeError("Non-finite log returns after cleaning")
+    print(f"Days downloaded: {n_days}; dropped for a missing close: {n_days - len(close) - int(nonpos.sum())}; "
+          f"dropped for a non-positive price: {int(nonpos.sum())} ("
+          f"{[str(d.date()) for d in nonpos[nonpos].index]})")
     ret.to_csv(path)
     return ret
 

@@ -9,8 +9,14 @@ Conventions used throughout (and tested in tests/test_portfolio.py):
 * Cumulative wealth is the product of (1 + simple portfolio return).
 * Sharpe ratios are annualised with sqrt(252) and a zero risk-free rate
   (stated, not estimated).
-* Transaction costs are charged on turnover: cost_t = c * sum_i |w_t,i - w_{t-1,i}^drift|,
+* Transaction costs are charged on **traded notional**, as a fraction of portfolio value:
+  traded_t = sum_i |w_t,i - w_{t-1,i}^drift|  (buys + sells; the L1 change in weights),
   where w^drift are yesterday's weights after they have drifted with yesterday's returns.
+  cost_t = c * traded_t. Conventional one-way **turnover** is half of this (0.5 * L1)
+  once the portfolio is built; both are reported.
+* Timing: weights for day t+1 are set using information up to the close of day t and are
+  assumed to be traded at that same close. In practice the order would execute slightly
+  later, so results ignore this execution lag and any slippage.
 """
 from __future__ import annotations
 
@@ -42,10 +48,11 @@ def drifted_weights(weights: np.ndarray, simple_returns: np.ndarray) -> np.ndarr
     return grown / grown.sum(axis=1, keepdims=True)
 
 
-def turnover(weights: np.ndarray, simple_returns: np.ndarray) -> np.ndarray:
-    """One-way turnover needed to move from yesterday's drifted weights to today's.
+def traded_notional(weights: np.ndarray, simple_returns: np.ndarray) -> np.ndarray:
+    """Traded notional per day as a fraction of portfolio value (L1 change in weights).
 
-    The first day is charged for building the portfolio from cash (turnover = 1).
+    This counts buys and sells, so a full switch between two assets is 2.0.
+    The first day is charged for building the portfolio from cash (value 1.0).
     """
     prev = np.vstack([np.zeros((1, weights.shape[1])),
                       drifted_weights(weights[:-1], simple_returns[:-1])])
@@ -56,7 +63,7 @@ def portfolio_returns(weights: np.ndarray, simple_returns: np.ndarray,
                       cost_bps: float = 0.0) -> np.ndarray:
     """Daily simple portfolio returns, net of proportional transaction costs."""
     gross = (weights * simple_returns).sum(axis=1)
-    cost = (cost_bps / 1e4) * turnover(weights, simple_returns)
+    cost = (cost_bps / 1e4) * traded_notional(weights, simple_returns)
     return gross - cost
 
 
@@ -68,9 +75,12 @@ def performance(port_ret: np.ndarray, weights: np.ndarray | None = None,
     years = len(port_ret) / TRADING_DAYS
     ann_ret = wealth[-1] ** (1.0 / years) - 1.0
     ann_vol = port_ret.std(ddof=1) * np.sqrt(TRADING_DAYS)
-    sharpe = port_ret.mean() / port_ret.std(ddof=1) * np.sqrt(TRADING_DAYS)
-    peak = np.maximum.accumulate(wealth)
-    max_dd = (wealth / peak - 1.0).min()
+    sd = port_ret.std(ddof=1)
+    sharpe = port_ret.mean() / sd * np.sqrt(TRADING_DAYS) if sd > 0 else float("nan")
+    # Include the initial wealth of 1, so that a loss on day one counts as a drawdown.
+    path = np.concatenate([[1.0], wealth])
+    peak = np.maximum.accumulate(path)
+    max_dd = (path / peak - 1.0).min()
     out = {
         "cumulative_return": wealth[-1] - 1.0,
         "annualised_return": ann_ret,
@@ -79,7 +89,9 @@ def performance(port_ret: np.ndarray, weights: np.ndarray | None = None,
         "max_drawdown": max_dd,
     }
     if weights is not None and simple_returns is not None:
-        out["mean_daily_turnover"] = turnover(weights, simple_returns)[1:].mean()
+        traded = traded_notional(weights, simple_returns)[1:]   # exclude the initial build
+        out["mean_daily_traded_notional"] = traded.mean()
+        out["mean_daily_turnover_one_way"] = 0.5 * traded.mean()
     return out
 
 

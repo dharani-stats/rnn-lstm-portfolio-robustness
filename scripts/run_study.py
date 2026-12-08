@@ -122,7 +122,9 @@ def main():
                .agg(n_runs=("sharpe_annualised", "size"),
                     sharpe_mean=("sharpe_annualised", "mean"), sharpe_sd=("sharpe_annualised", "std"),
                     ann_return_mean=("annualised_return", "mean"), ann_vol_mean=("annualised_volatility", "mean"),
-                    max_dd_mean=("max_drawdown", "mean"), turnover_mean=("mean_daily_turnover", "mean"))
+                    max_dd_mean=("max_drawdown", "mean"),
+                    traded_notional_mean=("mean_daily_traded_notional", "mean"),
+                    turnover_one_way_mean=("mean_daily_turnover_one_way", "mean"))
                .reset_index())
     summary.to_csv(out / "tables" / "portfolio_performance_summary.csv", index=False)
     (out / "tables" / "split_info.json").write_text(json.dumps(info, indent=1))

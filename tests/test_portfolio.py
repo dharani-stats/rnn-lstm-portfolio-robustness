@@ -41,7 +41,7 @@ def test_tiny_forecasts_give_near_equal_weights_under_beta_10():
 def test_turnover_and_costs():
     R = np.zeros((3, 2))                     # no price moves, so no drift
     w = np.array([[1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
-    to = P.turnover(w, R)
+    to = P.traded_notional(w, R)
     assert np.allclose(to, [1.0, 0.0, 2.0])  # build, hold, full switch
     pr = P.portfolio_returns(w, R, cost_bps=10)
     assert np.allclose(pr, -0.001 * to)
@@ -52,7 +52,7 @@ def test_drift_means_buy_and_hold_has_no_turnover():
     w0 = np.array([[0.5, 0.5]])
     w1 = P.drifted_weights(w0, R[:1])
     w = np.vstack([w0, w1])
-    assert np.isclose(P.turnover(w, R)[1], 0.0)
+    assert np.isclose(P.traded_notional(w, R)[1], 0.0)
 
 
 def test_sharpe_is_annualised():
@@ -60,6 +60,20 @@ def test_sharpe_is_annualised():
     r = rng.normal(0.0005, 0.01, 2520)
     daily = r.mean() / r.std(ddof=1)
     assert np.isclose(P.performance(r)["sharpe_annualised"], daily * np.sqrt(252))
+
+
+def test_max_drawdown_includes_initial_wealth():
+    # A loss on the very first day is a drawdown from the starting wealth of 1.
+    r = np.array([-0.2, 0.1, 0.05])
+    assert np.isclose(P.performance(r)["max_drawdown"], -0.2)
+
+
+def test_turnover_is_half_of_traded_notional():
+    R = np.zeros((2, 2))
+    w = np.array([[1.0, 0.0], [0.0, 1.0]])
+    perf = P.performance(np.zeros(2), w, R)
+    assert np.isclose(perf["mean_daily_traded_notional"], 2.0)
+    assert np.isclose(perf["mean_daily_turnover_one_way"], 1.0)
 
 
 def test_max_drawdown():
