@@ -1,0 +1,17 @@
+{
+ "train": {
+  "n": 3184,
+  "first_target_date": "2005-04-29",
+  "last_target_date": "2017-12-29"
+ },
+ "val": {
+  "n": 501,
+  "first_target_date": "2018-01-03",
+  "last_target_date": "2019-12-31"
+ },
+ "test": {
+  "n": 1504,
+  "first_target_date": "2020-01-03",
+  "last_target_date": "2025-12-30"
+ }
+}

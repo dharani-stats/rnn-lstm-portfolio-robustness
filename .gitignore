@@ -1,6 +1,8 @@
 .ipynb_checkpoints/
 __pycache__/
-notebooks/outputs/
+*.pyc
+.pytest_cache/
+data/*.csv
 *.keras
 *.npy
 .DS_Store
